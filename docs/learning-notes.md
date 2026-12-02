@@ -14,7 +14,12 @@ Markdownブログ（静的サイト生成）の開発を通じて学んだこと
 | TypeScript | 型チェック付きのJavaScript | ミスを実行前に見つける |
 | gray-matter | Markdown先頭の frontmatter（title / date / tags）を読み取る部品 | 記事カードの表示 |
 | remark | MarkdownをHTMLに変換する部品 | 記事本文の表示 |
+| remark-gfm | 表（テーブル）などGitHub式のMarkdownに対応させるプラグイン | 記事内の表 |
+| remark-rehype / rehype-stringify | Markdownの形→HTMLの形→HTMLの文字列に変換するプラグイン | 記事本文の表示 |
+| rehype-slug | 見出しに自動で id を付けるプラグイン | 目次からのジャンプ |
+| Shiki（@shikijs/rehype） | コードをVS Codeと同じ仕組みで色分けする部品 | シンタックスハイライト |
 | Tailwind CSS | 見た目を簡単に整える道具 | ページのデザイン |
+| @tailwindcss/typography | `prose` クラスで記事本文にまとめて見た目を付けるプラグイン | 見出し・リスト・表の見た目 |
 | Git | ファイルの変更履歴を記録する道具 | 作業の保存・巻き戻し |
 | GitHub | Gitの記録をネット上に置く場所 | コードの公開・ポートフォリオ |
 | Vercel | サイトをネット上に公開するサービス | 誰でも見られるようにする |
@@ -40,6 +45,25 @@ Markdownブログ（静的サイト生成）の開発を通じて学んだこと
 | ポート番号 | パソコンの中の「窓口の番号」（例：3000） |
 | ログ | プログラムが残す作業記録。エラーの原因が書かれていることが多い |
 | Markdown（.md） | `#` や `-` などの記号で文章の形を整える書き方 |
+| frontmatter | Markdownの先頭に `---` で挟んで書く記事の情報欄（title / date / tags など） |
+| slug | 記事ごとのURL用の短い名前。このブログではファイル名から `.md` を取ったもの |
+| 配列 | `["a", "b"]` のように複数の値を並べたもの |
+| 関数 | 材料を受け取り、決まった処理をして結果を返すひとまとまりの処理 |
+| 型（type） | データの形の約束。間違いを実行前に見つけられる |
+| コンポーネント | 画面の部品。一度作れば何度でも使い回せる |
+| props | コンポーネントに渡すデータ |
+| プラグイン | あとから機能を追加するための部品 |
+| 動的ルート | `[slug]` のように `[ ]` で囲んだフォルダ。URLの一部を値として受け取れる |
+| ビルド | 作ったプログラムを公開用の完成品に変換する作業 |
+| キャッシュ | 処理の結果を保存しておき、使い回すこと |
+| id / アンカー | ページ内の目印。`#○○` でその場所へジャンプできる |
+| SEO / メタタグ | 検索結果で見つけてもらう工夫 / ページの情報を検索エンジンに伝えるタグ |
+| ステージ | `git add` でセーブに含めるファイルを並べておく場所 |
+| ブランチ | 作業の流れ（履歴の線）。本線の名前は `main` |
+| リポジトリ | Gitで管理しているプロジェクトの保管庫（ローカル＝自分のPC、リモート＝GitHub） |
+| push | パソコンのコミットをGitHubに送ること |
+| デプロイ | 作ったものを本番環境（インターネット上）に配置して使える状態にすること |
+| 本番環境 | 実際にインターネットで公開されている状態 |
 
 ---
 
@@ -175,6 +199,118 @@ npm run dev
 
 ---
 
+## 3.6 ソースコードの構成と処理の流れ
+
+### ファイル構成
+```
+mdb/
+├── app/                        ページ（フォルダの場所 ＝ URL）
+│   ├── layout.tsx              全ページ共通の外枠（ヘッダー・メタタグ）
+│   ├── page.tsx                トップページ（/）最新3件
+│   ├── globals.css             全体の見た目（Tailwind・typography・Shiki）
+│   └── posts/
+│       ├── page.tsx            記事一覧（/posts）
+│       └── [slug]/page.tsx     記事の詳細（/posts/○○）
+├── components/                 画面の部品
+│   ├── Header.tsx              共通ヘッダー
+│   ├── PostCard.tsx            記事カード（トップと一覧で使い回す）
+│   └── TableOfContents.tsx     目次
+├── lib/                        処理の道具箱
+│   ├── posts.ts                .md を読み込み、frontmatter と本文に分ける（gray-matter）
+│   ├── markdown.ts             本文を HTML と目次に変換する（remark / rehype / Shiki）
+│   └── site.ts                 サイト名・説明文
+├── posts/                      記事（.md）
+└── docs/learning-notes.md      この学習記録
+```
+
+### 「データを作る係」と「表示する係」を分ける
+- `lib/`：データを作る（ファイルを読む・変換する）
+- `components/`：データを受け取って表示する
+- `app/`：ページごとに、lib でデータを作り、components に渡す
+
+### 記事一覧（/posts）の処理の流れ
+```
+app/posts/page.tsx
+  → getAllPosts()（lib/posts.ts）
+      → getPostSlugs()：posts フォルダの .md ファイル名から slug の一覧を作る
+      → getPostBySlug(slug)：ファイルを読み、gray-matter で data と content に分ける
+      → 日付の新しい順に並べる
+  → posts.map(...) で記事の数だけ <PostCard> を表示
+```
+
+### 記事ページ（/posts/[slug]）の処理の流れ
+```
+【ビルド時】generateStaticParams() → slug の一覧を Next.js に伝える → 5記事分のHTMLを作る（SSG）
+
+【表示】
+PostPage（<Suspense> で囲む）
+  → PostContent
+      → await params で URL から slug を取り出す
+      → slug が存在しなければ notFound()（404）
+      → getPostBySlug(slug)（lib/posts.ts）
+      → renderMarkdown(content)（lib/markdown.ts） → { html, toc }
+      → <TableOfContents toc={toc} /> と本文の HTML を表示
+generateMetadata() → 記事ごとの title・description を作る
+```
+
+### Markdown → HTML の「ベルトコンベア」（lib/markdown.ts）
+```
+remark()                    ① Markdown を読み取る
+  .use(remarkGfm)           ② 表などに対応
+  .use(remarkRehype)        ③ HTML の形に変換
+  .use(rehypeSlug)          ④ 見出しに id を付ける
+  .use(rehypeCollectToc)    ⑤ 見出しを集めて目次を作る（自作プラグイン）
+  .use(rehypeShiki)         ⑥ コードブロックに色を付ける
+  .use(rehypeStringify)     ⑦ HTML の文字列にする
+```
+- `.use(...)` を足すだけで機能を追加できる
+- 順番が大事：rehype 系（HTML用）は ③ の後。目次は id を付けた ④ の後
+- 自作プラグインでは、HTMLのツリー構造を「再帰」で中までたどって h2・h3 を集めている
+- シンタックスハイライトは**ビルド時**に済ませるので、ブラウザに色付け用のプログラムを送らなくてよい（表示が速い）
+
+---
+
+## 3.7 公開までの流れ（Git → GitHub → Vercel）
+
+### Gitでセーブする
+| コマンド | 意味 |
+|---|---|
+| `git status` | 前回のセーブから何が変わったか確認する |
+| `git add .` | すべての変更をステージに並べる（セーブの準備） |
+| `git commit -m "メッセージ"` | セーブする。メッセージには「何をしたか」を具体的に書く |
+| `git log --oneline` | セーブの履歴を1行ずつ表示する |
+
+### GitHubに送る（初回だけの作業を含む）
+| コマンド | 意味 |
+|---|---|
+| `git remote add origin https://github.com/taek04101987-ctrl/mdb.git` | 送り先を `origin` という名前で登録する（初回だけ） |
+| `git remote -v` | 登録した送り先を確認する |
+| `git branch -M main` | 本線の名前を `master` から `main` に変える（初回だけ） |
+| `git push -u origin main` | GitHubに送る。`-u` で組み合わせを覚えさせる（初回だけ） |
+| `git push` | 2回目以降はこれだけで送れる |
+
+- GitHubでリポジトリを作るときは、README・.gitignore・license を追加しない（パソコン側と履歴がぶつかるため）
+- `node_modules` や `.next` は `.gitignore` に書かれているので送られない
+
+### Vercelで公開する
+- VercelにGitHubでログイン → リポジトリを Import → Deploy
+- Framework Preset が Next.js になっていれば、設定はそのままでよい
+- 公開URL：https://mdb-ruddy-seven.vercel.app/
+- GitHubに push するたびに、Vercelが自動でビルドして公開し直してくれる
+
+### Lighthouse で性能を測る
+| 測り方 | 測る場所 | Performance | TBT |
+|---|---|---|---|
+| Chromeの開発者ツール（F12 → Lighthouse） | 自分のパソコン（2スレッド） | 83 | 650ms |
+| PageSpeed Insights（https://pagespeed.web.dev/） | Googleのサーバー | **100**（Mobile・Desktop） | 0ms |
+
+- Accessibility・Best Practices・SEO はどちらも100
+- 同じサイトでも、測る環境で点数が大きく変わる。TBT（プログラムの処理時間）はパソコンの処理能力に左右される
+- 開発者ツールで測るときは、拡張機能の影響を避けるためシークレットウィンドウ（`Ctrl` + `Shift` + `N`）を使う
+- 報告するときは、条件がそろった環境（PageSpeed Insights など）の結果と「どこで・どう測ったか」を伝える
+
+---
+
 ## 4. 経験したエラーと解決方法
 
 ### エラー1：`create-next-app` 実行時に `npm error` が出た
@@ -306,3 +442,7 @@ To address all issues, run:
 | `Ctrl` + `C` | 実行中の処理（サーバーなど）を止める |
 | `Ctrl` + クリック | ターミナル内のURLをブラウザで開く |
 | `半角/全角` キー | 日本語入力のオン・オフ切り替え |
+| ターミナルの `+` ボタン | ターミナルを追加で開く（サーバー用とコマンド用に分けると便利） |
+| `Ctrl` + `Shift` + `V` | VS Codeで Markdown のプレビューを表示 |
+| `Ctrl` + `U` | ブラウザでページのソース（HTML）を表示 |
+| `F12` | ブラウザの開発者ツールを開く |
